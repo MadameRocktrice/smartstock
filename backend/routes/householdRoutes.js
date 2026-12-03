@@ -105,6 +105,7 @@ router.get('/', async (req, res) => {
     const households = await Household.find({
       members: req.user.userId,
     })
+      .sort({ createdAt: 1 })
       .populate('members', 'username email')
       .populate('owner', 'username email');
 
@@ -216,6 +217,86 @@ router.delete('/:id', async (req, res) => {
     await Household.findByIdAndDelete(req.params.id);
 
     res.json({ message: 'Haushalt gelöscht' });
+  } catch (error) {
+    sendServerError(res, error);
+  }
+});
+
+// DELETE /api/households/:id/members/:userId → Owner entfernt Mitglied
+router.delete('/:id/members/:userId', async (req, res) => {
+  try {
+    const household = await Household.findById(req.params.id);
+    if (!household) {
+      return res.status(404).json({ message: 'Haushalt nicht gefunden' });
+    }
+
+    // Nur Owner darf entfernen
+    if (!household.owner.equals(req.user.userId)) {
+      return res.status(403).json({ message: 'Nur der Owner darf Mitglieder entfernen' });
+    }
+
+    // Owner darf sich nicht selbst entfernen
+    if (household.owner.equals(req.params.userId)) {
+      return res.status(400).json({
+        message: 'Owner kann sich nicht selbst entfernen. Lösche stattdessen den Haushalt.',
+      });
+    }
+
+    // Aus Household.members entfernen
+    household.members = household.members.filter((m) => !m.equals(req.params.userId));
+    await household.save();
+
+    // Aus User.households entfernen
+    await User.findByIdAndUpdate(req.params.userId, {
+      $pull: { households: household._id },
+    });
+
+    // Live-Event an alle im Raum
+    req.io.to(`household_${household._id}`).emit('household:membersChanged', {
+      householdId: household._id,
+    });
+
+    res.json({ message: 'Mitglied entfernt', household });
+  } catch (error) {
+    sendServerError(res, error);
+  }
+});
+
+// POST /api/households/:id/leave → User tritt selbst aus
+router.post('/:id/leave', async (req, res) => {
+  try {
+    const household = await Household.findById(req.params.id);
+    if (!household) {
+      return res.status(404).json({ message: 'Haushalt nicht gefunden' });
+    }
+
+    // Owner darf nicht austreten
+    if (household.owner.equals(req.user.userId)) {
+      return res.status(400).json({
+        message: 'Als Owner kannst du nicht austreten. Lösche stattdessen den Haushalt.',
+      });
+    }
+
+    // Muss Mitglied sein
+    if (!household.members.some((m) => m.equals(req.user.userId))) {
+      return res.status(403).json({ message: 'Du bist kein Mitglied dieses Haushalts' });
+    }
+
+    // Aus Household.members entfernen
+    household.members = household.members.filter((m) => !m.equals(req.user.userId));
+    await household.save();
+
+    // Aus User.households entfernen
+    await User.findByIdAndUpdate(req.user.userId, {
+      $pull: { households: household._id },
+    });
+
+    // Live-Event an die Verbleibenden
+    req.io.to(`household_${household._id}`).emit('household:membersChanged', {
+      householdId: household._id,
+    });
+
+    res.json({ message: 'Haushalt verlassen' });
   } catch (error) {
     sendServerError(res, error);
   }

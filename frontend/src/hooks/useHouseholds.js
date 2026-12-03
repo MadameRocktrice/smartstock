@@ -46,10 +46,17 @@ useEffect(() => {
     loadHouseholds();
   };
 
+  const handleMembersChanged = () => {
+    console.log('📡 Mitglieder-Änderung → neu laden');
+    loadHouseholds();
+  };
+
   socket.on('household:noteUpdated', handleNoteUpdate);
+  socket.on('household:membersChanged', handleMembersChanged); 
 
   return () => {
     socket.off('household:noteUpdated', handleNoteUpdate);
+    socket.off('household:membersChanged', handleMembersChanged);
   };
 }, [socket, loadHouseholds]);
 

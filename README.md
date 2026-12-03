@@ -92,6 +92,45 @@ SmartStock löst ein alltägliches Problem: Den Überblick über Lebensmittel un
 
 ---
 
+## Architektur
+
+```mermaid
+flowchart TB
+    subgraph HH["Haushalt"]
+        U1[User 1]
+        U2[User 2]
+    end
+
+    subgraph BR["Browser"]
+        FE["React SPA · Vite · Nginx"]
+    end
+
+    subgraph SRV["Server"]
+        API["Express REST API · JWT · Middleware"]
+        WS["Socket.io Server · Rooms pro Haushalt"]
+    end
+
+    subgraph DB["MongoDB Atlas"]
+        MONGO[("users · households · products · ...")]
+    end
+
+    U1 --> FE
+    U2 --> FE
+    FE -->|"HTTPS + JWT"| API
+    FE <-->|"WebSocket + JWT"| WS
+    API --> MONGO
+    WS --> MONGO
+```
+
+Die Applikation folgt einer Architektur aus 4 Ebenen:
+
+- **Haushalt** – Mehrere Nutzer teilen sich Vorräte und Einkaufsliste
+- **Browser** – React-SPA, von Vite gebaut und per Nginx ausgeliefert
+- **Server** – Express REST-API für Standard-Requests, Socket.io für Live-Synchronisation
+- **Datenbank** – MongoDB Atlas (Cloud), Zugriff über Mongoose
+
+---
+
 ## Projektstruktur
 
 ```
@@ -128,7 +167,7 @@ smartstock/
 ### Voraussetzungen
 
 - **Node.js 20+** (Entwicklung) oder **Docker** (Container)
-- **MongoDB Atlas Account** (kostenlos) oder lokales MongoDB
+- **MongoDB Atlas Account** oder lokales MongoDB
 - **Git**
 
 ### 1. Repository klonen
@@ -286,10 +325,10 @@ Jeder authentifizierte Client tritt beim Verbinden automatisch einem Haushalt be
 
 | Event                   | Trigger                                          |
 | ----------------------- | ------------------------------------------------ |
-| `product:created`       | Neues Produkt angelegt                            |
+| `product:created`       | Neues Produkt angelegt                           |
 | `product:updated`       | Produkt geändert (inkl. Mengenänderung über +/-) |
 | `product:deleted`       | Produkt gelöscht                                 |
-| `shoppingItem:created`  | Neuer Einkaufslisten-Eintrag                      |
+| `shoppingItem:created`  | Neuer Einkaufslisten-Eintrag                     |
 | `shoppingItem:updated`  | z.B. abgehakt                                    |
 | `shoppingItem:deleted`  | Eintrag entfernt                                 |
 | `household:noteUpdated` | Haushalts-Notiz geändert                         |

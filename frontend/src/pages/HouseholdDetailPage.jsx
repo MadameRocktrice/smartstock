@@ -160,6 +160,24 @@ const DangerButton = styled(SecondaryButton)`
   }
 `;
 
+const RemoveButton = styled.button`
+  background: transparent;
+  color: ${theme.colors.textSecondary};
+  border: 1px solid ${theme.colors.border};
+  padding: 6px 14px;
+  border-radius: ${theme.radius.pill};
+  font-size: ${theme.fontSize.sm};
+  font-family: ${theme.fonts.body};
+  cursor: pointer;
+  white-space: nowrap;
+
+  &:hover {
+    color: white;
+    background-color: #C45F3F;
+    border-color: #C45F3F;
+  }
+`;
+
 const StatusText = styled.p`
   color: ${(props) => props.$isError ? '#C45F3F' : theme.colors.primary};
   font-size: ${theme.fontSize.sm};
@@ -247,6 +265,34 @@ function HouseholdDetailPage() {
     }
   };
 
+  const handleRemoveMember = async (userId, username) => {
+  const confirmed = window.confirm(
+    `"${username}" wirklich aus dem Haushalt entfernen?`
+  );
+  if (!confirmed) return;
+
+  try {
+    await api.removeMember(id, userId);
+    await loadHousehold();
+  } catch (err) {
+    alert('Entfernen fehlgeschlagen: ' + err.message);
+  }
+};
+
+const handleLeave = async () => {
+  const confirmed = window.confirm(
+    `Haushalt "${household.name}" wirklich verlassen?`
+  );
+  if (!confirmed) return;
+
+  try {
+    await api.leaveHousehold(id);
+    navigate('/profile');
+  } catch (err) {
+    alert('Verlassen fehlgeschlagen: ' + err.message);
+  }
+};
+
   // Loading und Error
   if (loading) {
     return (
@@ -288,7 +334,13 @@ function HouseholdDetailPage() {
                 <MemberName>{member.username}</MemberName>
                 <MemberEmail>{member.email}</MemberEmail>
               </MemberInfo>
-              {memberIsOwner && <OwnerBadge>Owner</OwnerBadge>}
+              {memberIsOwner ? (
+                <OwnerBadge>Owner</OwnerBadge>
+              ) : isOwner ? (
+                <RemoveButton onClick={() => handleRemoveMember(member._id, member.username)}>
+                  Entfernen
+                </RemoveButton>
+              ) : null}
             </MemberCard>
           );
         })}
@@ -312,6 +364,16 @@ function HouseholdDetailPage() {
         <StatusText $isError={inviteStatus.isError}>
           {inviteStatus.message}
         </StatusText>
+      )}
+
+      {!isOwner && (
+        <>
+          <Divider />
+          <SectionTitle>Mitgliedschaft</SectionTitle>
+          <DangerButton onClick={handleLeave}>
+            Haushalt verlassen
+          </DangerButton>
+        </>
       )}
 
       {isOwner && (

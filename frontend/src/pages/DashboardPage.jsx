@@ -378,15 +378,18 @@ function DashboardPage() {
     );
   };
 
-  const lowStockProducts = products.filter((p) => {
-    // Produkte ohne Minimum: zeigen wenn currentAmount <= 1
-    if (p.minAmount == null) {
-      return p.currentAmount > 0 && p.currentAmount <= 1;
-    }
-    // Produkte mit Minimum: nicht zeigen (sind auf Einkaufsliste)
-    return false;
-  });
-  const lowStockCount = lowStockProducts.length;
+// Alle knappen Produkte (für Statistik oben)
+// Nur Produkte MIT Minimum werden geprüft
+const lowStockProducts = products.filter((p) => {
+  if (p.minAmount == null) return false;
+  return p.currentAmount <= p.minAmount;
+});
+const lowStockCount = lowStockProducts.length;
+
+// Knapp OHNE die, die schon auf der Einkaufsliste sind (für Liste unten)
+const lowStockForList = lowStockProducts.filter(
+  (p) => !isOnShoppingList(p._id)
+);
   
   const expiringProducts = products.filter((p) => {
     if (!p.expiryDate) return false;
@@ -603,30 +606,36 @@ function DashboardPage() {
           <SeeAllLink to="/products">Alle ansehen</SeeAllLink>
         </SectionHeader>
         
-        {lowStockProducts.length === 0 ? (
-          <EmptyText>Alles ausreichend vorhanden</EmptyText>
-        ) : (
-          <ItemList>
-            {lowStockProducts.slice(0, 3).map((product) => (
-              <ListItem key={product._id}>
-                <ItemName>{product.name}</ItemName>
-                {product.minAmount != null && (
-                <ItemBadge 
-                $bgColor={theme.colors.secondaryLight} 
-                $color={theme.colors.secondary}
-              >
-                {product.currentAmount}/{product.minAmount} {shortUnit(product.unit)}
-              </ItemBadge>
-              )}
-                <CartButton aria-label="Auf Einkaufsliste"
-                  onClick={() => handleAddToShopping(product)}
-                  disabled={isOnShoppingList(product._id)}
-                >
-  <img src={cartIcon} alt="" width="40" height="40" /></CartButton>
-              </ListItem>
-            ))}
-          </ItemList>
+        {lowStockForList.length === 0 ? (
+  <EmptyText>
+    {lowStockCount === 0 
+      ? 'Alles ausreichend vorhanden' 
+      : 'Alle knappen Produkte sind bereits auf der Einkaufsliste'}
+  </EmptyText>
+) : (
+  <ItemList>
+    {lowStockForList.slice(0, 3).map((product) => (
+      <ListItem key={product._id}>
+        <ItemName>{product.name}</ItemName>
+        {product.minAmount != null && (
+          <ItemBadge 
+            $bgColor={theme.colors.secondaryLight} 
+            $color={theme.colors.secondary}
+          >
+            {product.currentAmount}/{product.minAmount} {shortUnit(product.unit)}
+          </ItemBadge>
         )}
+        <CartButton 
+          aria-label="Auf Einkaufsliste"
+          onClick={() => handleAddToShopping(product)}
+          disabled={isOnShoppingList(product._id)}
+        >
+          <img src={cartIcon} alt="" width="40" height="40" />
+        </CartButton>
+      </ListItem>
+    ))}
+  </ItemList>
+)}
       </Section>
 
       {/* Sektion: Ablaufend */}

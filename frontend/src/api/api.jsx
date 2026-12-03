@@ -49,8 +49,21 @@ export const api = {
     method: 'POST',
     body: JSON.stringify({ email }),
   }),
+    removeMember: async (householdId, userId) => {
+    return apiRequest(`/households/${householdId}/members/${userId}`, {
+      method: 'DELETE',
+    });
+  },
+
+  leaveHousehold: async (householdId) => {
+    return apiRequest(`/households/${householdId}/leave`, {
+      method: 'POST',
+    });
+  },
   getCategories: () => apiRequest('/categories'),
   getLocations: () => apiRequest('/locations'),
+
+  
 
   // Produkt erstellen
   createProduct: (productData) => apiRequest('/products', {
