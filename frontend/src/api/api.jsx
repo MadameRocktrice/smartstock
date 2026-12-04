@@ -14,10 +14,21 @@ async function apiRequest(endpoint, options = {}) {
     },
   });
   
-  const data = await response.json();
+  const text = await response.text();
+  let data = {};
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      // Response ist kein JSON (z.B. HTML Error Page)
+      if (!response.ok) {
+        throw new Error(`Fehler ${response.status}: ${response.statusText}`);
+      }
+    }
+  }
   
   if (!response.ok) {
-    throw new Error(data.message || 'Ein Fehler ist aufgetreten');
+    throw new Error(data.message || `Fehler ${response.status}`);
   }
   
   return data;

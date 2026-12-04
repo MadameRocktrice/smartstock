@@ -294,7 +294,11 @@ function ProductsPage() {
   // Produkte nach Tab filtern
   const filteredProducts = products.filter((p) => {
         // Erst Tab-Filter
-    if (activeTab === 'knapp' && p.currentAmount > p.minAmount) return false;
+    if (activeTab === 'knapp') {
+      // Nur Produkte mit Minimum werden geprüft
+      if (p.minAmount == null) return false;
+      if (p.currentAmount > p.minAmount) return false;
+    }
     if (activeTab === 'ablaufend') {
       if (!p.expiryDate) return false;
       const daysUntil = Math.ceil(

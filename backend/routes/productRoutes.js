@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const Product = require('../models/Product');
+const ShoppingListItem = require('../models/ShoppingListItem');
 const authMiddleware = require('../middleware/auth');
 const getUserHouseholds = require('../middleware/getUserHouseholds');
 const pickUpdateFields = require('../utils/pickUpdateFields');
@@ -98,34 +99,38 @@ router.put('/:id', async (req, res) => {
 
     req.io.to(`household_${updatedProduct.household}`).emit('product:updated', updatedProduct);
 
+    // Automatisch zur Einkaufsliste wenn Produkt unter/auf Minimum
+    if (updatedProduct.minAmount != null &&
+        updatedProduct.currentAmount < updatedProduct.minAmount) {
+      
+      // Nur wenn noch nicht auf offener Einkaufsliste
+      const existing = await ShoppingListItem.findOne({
+        product: updatedProduct._id,
+        isBought: false,
+      });
+      
+      if (!existing) {
+        const quantityNeeded = Math.max(
+          1, 
+          updatedProduct.minAmount - updatedProduct.currentAmount
+        );
+        
+        const newShoppingItem = await ShoppingListItem.create({
+          name: updatedProduct.name,
+          quantity: quantityNeeded,
+          unit: updatedProduct.unit,
+          product: updatedProduct._id,
+          category: updatedProduct.category,
+          household: updatedProduct.household,
+        });
+        
+        req.io.to(`household_${updatedProduct.household}`).emit('shopping:created', newShoppingItem);
+      }
+    }
+
     res.json(updatedProduct);
   } catch (error) {
     sendClientError(res, error);
-  }
-});
-
-// DELETE /api/products/:id → ein Produkt loeschen
-router.delete('/:id', async (req, res) => {
-  try {
-    const product = await Product.findById(req.params.id);
-
-    if (!product) {
-      return res.status(404).json({ message: 'Produkt nicht gefunden' });
-    }
-
-    if (!req.userHouseholds.some((h) => h.equals(product.household))) {
-      return res.status(403).json({ message: 'Kein Zugriff auf dieses Produkt' });
-    }
-
-    const householdId = product.household;
-
-    await Product.findByIdAndDelete(req.params.id);
-
-    req.io.to(`household_${householdId}`).emit('product:deleted', { _id: req.params.id });
-
-    res.json({ message: 'Produkt gelöscht' });
-  } catch (error) {
-    sendServerError(res, error);
   }
 });
 
