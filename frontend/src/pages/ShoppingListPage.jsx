@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import styled from 'styled-components';
 import { useShoppingList } from '../hooks/useShoppingList';
+import { useProducts } from '../hooks/useProducts';
 import { api } from '../api/api';
 import { theme } from '../theme/theme';
 import searchIcon from '../assets/icons/search.svg';
@@ -60,36 +61,6 @@ const TabsRow = styled.div`
   margin-bottom: ${theme.spacing.lg};
 `;
 
-const Tabs = styled.div`
-  display: flex;
-  gap: ${theme.spacing.md};
-`;
-
-const Tab = styled.button`
-  background: none;
-  border: none;
-  font-family: ${theme.fonts.body};
-  font-size: ${theme.fontSize.md};
-  color: ${theme.colors.textPrimary};
-  cursor: pointer;
-  padding: ${theme.spacing.xs} 0;
-  position: relative;
-  
-  ${(props) => props.$active && `
-    font-weight: ${theme.fontWeight.semibold};
-    
-    &::after {
-      content: '';
-      position: absolute;
-      bottom: -2px;
-      left: 0;
-      right: 0;
-      height: 2px;
-      background-color: ${theme.colors.textPrimary};
-    }
-  `}
-`;
-
 const SortWrapper = styled.div`
   display: flex;
   align-items: center;
@@ -146,7 +117,6 @@ const Item = styled.div`
   align-items: center;
   gap: ${theme.spacing.md};
   box-shadow: ${theme.shadow.card};
-  opacity: ${(props) => props.$bought ? 0.5 : 1};
 `;
 
 const ItemAmount = styled.span`
@@ -160,7 +130,6 @@ const ItemName = styled.span`
   font-weight: ${theme.fontWeight.bold};
   font-size: ${theme.fontSize.md};
   flex: 1;
-  text-decoration: ${(props) => props.$bought ? 'line-through' : 'none'};
 `;
 
 const Ratio = styled.span`
@@ -176,14 +145,9 @@ const Checkbox = styled.button`
   height: 28px;
   border-radius: 50%;
   border: 2px solid ${theme.colors.primary};
-  background-color: ${(props) => props.$checked ? theme.colors.primary : 'transparent'};
+  background-color: transparent;
   cursor: pointer;
   flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: white;
-  font-size: 14px;
   padding: 0;
 `;
 
@@ -193,162 +157,350 @@ const EmptyState = styled.div`
   color: ${theme.colors.textSecondary};
 `;
 
+/* ===== TOAST ===== */
+
+const ToastContainer = styled.div`
+  position: fixed;
+  top: 24px;
+  left: 16px;
+  right: 16px;
+  max-width: 600px;
+  margin: 0 auto;
+  z-index: 1000;
+  animation: slideDown 0.3s ease-out;
+
+  @keyframes slideDown {
+    from { transform: translateY(-120%); opacity: 0; }
+    to { transform: translateY(0); opacity: 1; }
+  }
+`;
+
+const Toast = styled.div`
+  background-color: ${theme.colors.primary};
+  color: white;
+  border-radius: ${theme.radius.lg};
+  padding: ${theme.spacing.md} ${theme.spacing.lg};
+  box-shadow: ${theme.shadow.elevated};
+  display: flex;
+  flex-direction: column;
+  gap: ${theme.spacing.sm};
+`;
+
+const ToastTopRow = styled.div`
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: ${theme.spacing.md};
+  flex-wrap: wrap;
+`;
+
+const ToastTitle = styled.span`
+  font-weight: ${theme.fontWeight.semibold};
+  font-size: ${theme.fontSize.md};
+`;
+
+const QuantityPill = styled.div`
+  background-color: rgba(255, 255, 255, 0.2);
+  border-radius: ${theme.radius.pill};
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+`;
+
+const QuantityBtn = styled.button`
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: white;
+  color: ${theme.colors.primary};
+  border: none;
+  font-size: 16px;
+  cursor: pointer;
+  font-weight: bold;
+  
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+`;
+
+const QuantityValue = styled.span`
+  color: white;
+  font-weight: ${theme.fontWeight.semibold};
+  min-width: 60px;
+  text-align: center;
+  font-size: ${theme.fontSize.sm};
+`;
+
+const ToastActions = styled.div`
+  display: flex;
+  gap: ${theme.spacing.sm};
+  justify-content: flex-end;
+`;
+
+const UndoBtn = styled.button`
+  background: transparent;
+  color: white;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  padding: 8px 16px;
+  border-radius: ${theme.radius.pill};
+  font-size: ${theme.fontSize.sm};
+  font-family: ${theme.fonts.body};
+  cursor: pointer;
+  
+  &:hover {
+    background: rgba(255, 255, 255, 0.1);
+  }
+`;
+
+const ConfirmBtn = styled.button`
+  background: white;
+  color: ${theme.colors.primary};
+  border: none;
+  padding: 8px 16px;
+  border-radius: ${theme.radius.pill};
+  font-size: ${theme.fontSize.sm};
+  font-weight: ${theme.fontWeight.semibold};
+  font-family: ${theme.fonts.body};
+  cursor: pointer;
+  
+  &:hover {
+    opacity: 0.9;
+  }
+`;
+
 function ShoppingListPage() {
-  const { items, loading, reload, updateLocal } = useShoppingList();
-  const [activeTab, setActiveTab] = useState('alle');
+  const { items, reload, loading } = useShoppingList();
+  const { reload: reloadProducts } = useProducts();
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('category');
+  
+  // TOAST STATE
+  const [pendingToast, setPendingToast] = useState(null);  // { item, quantity }
+  const [hiddenIds, setHiddenIds] = useState(new Set());
+  const timerRef = useRef(null);
 
+  // Cleanup Timer bei Seitenwechsel
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  // Items filtern - abgehakte UND temporär versteckte raus
   const filteredItems = items.filter((item) => {
-    // Erst Tab-Filter
-    if (activeTab === 'offen' && item.isBought) return false;
-    if (activeTab === 'erledigt' && !item.isBought) return false;
+    if (item.isBought) return false;  // abgehakte raus
+    if (hiddenIds.has(item._id)) return false;  // temporär versteckt
 
-    // Dann Such-Filter
     if (searchQuery.trim() !== '') {
       const query = searchQuery.toLowerCase();
       const productName = item.product?.name || item.name || '';
       const categoryName = item.category?.name || '';
-      const nameMatch = productName.toLowerCase().includes(query);
-      const categoryMatch = categoryName.toLowerCase().includes(query);
-      return nameMatch || categoryMatch;
+      return productName.toLowerCase().includes(query) ||
+             categoryName.toLowerCase().includes(query);
     }
 
     return true;
   });
 
-  // Hilfsfunktion fuer den Produktnamen (fuer Sortierung)
   const getItemName = (item) => (item.product?.name || item.name || '').toLowerCase();
 
-  // Sortieren (fuer flache Liste und innerhalb von Gruppen alphabetisch)
   const sortedItems = [...filteredItems].sort((a, b) =>
     getItemName(a).localeCompare(getItemName(b), 'de')
   );
 
-  // Nur bei Sortierung "Kategorie" gruppieren, sonst flache Liste
   const groupedByCategory = sortBy === 'category'
     ? sortedItems.reduce((groups, item) => {
-        const categoryName = item.category?.name || 'Ohne Kategorie';
-        if (!groups[categoryName]) {
-          groups[categoryName] = [];
-        }
-        groups[categoryName].push(item);
+        const name = item.category?.name || 'Ohne Kategorie';
+        if (!groups[name]) groups[name] = [];
+        groups[name].push(item);
         return groups;
       }, {})
     : null;
 
   const getRatioColors = (item) => {
-    if (!item.product) {
-      return { bg: theme.colors.primaryLight, color: theme.colors.primary };
-    }
-    if (item.product.currentAmount === 0) {
-      return { bg: theme.colors.signalLight, color: theme.colors.signal };
-    }
+    if (!item.product) return { bg: theme.colors.primaryLight, color: theme.colors.primary };
+    if (item.product.currentAmount === 0) return { bg: theme.colors.signalLight, color: theme.colors.signal };
     return { bg: theme.colors.secondaryLight, color: theme.colors.secondary };
   };
 
-  const toggleItem = async (item) => {
-    const newBought = !item.isBought;
-    // UI sofort aktualisieren (Haken erscheint/verschwindet)
-    updateLocal(item._id, { isBought: newBought });
+  /* ========== TOAST-LOGIK ========== */
+
+  // 1. User klickt Checkbox
+  const handleCheck = (item) => {
+    // Falls schon ein anderer Toast offen: alten erst bestätigen
+    if (pendingToast) {
+      confirmPurchase(pendingToast.item, pendingToast.quantity);
+    }
+
+    // Item verstecken (visuell)
+    setHiddenIds((prev) => new Set(prev).add(item._id));
+
+    // Toast zeigen mit vorgeschlagener Menge
+    setPendingToast({ item, quantity: item.quantity });
+
+    // Timer: Auto-Übernehmen nach 5 Sek
+    timerRef.current = setTimeout(() => {
+      confirmPurchase(item, item.quantity);
+    }, 5000);
+  };
+
+  // 2a. "Rückgängig" klick
+  const handleUndo = () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    if (pendingToast) {
+      setHiddenIds((prev) => {
+        const next = new Set(prev);
+        next.delete(pendingToast.item._id);
+        return next;
+      });
+    }
+    setPendingToast(null);
+  };
+
+  // 2b. "Übernehmen" (manuell oder per Timer)
+  const confirmPurchase = async (item, quantity) => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    setPendingToast(null);
+    // hidden-Status bleibt bis reload
+
     try {
-      await api.updateShoppingItem(item._id, { isBought: newBought });
+      // Produkt aufstocken (nur wenn verlinkt)
+      if (item.product?._id) {
+        const newAmount = (item.product.currentAmount || 0) + quantity;
+        await api.updateProduct(item.product._id, { currentAmount: newAmount });
+      }
+      // Shopping-Item löschen
+      await api.deleteShoppingItem(item._id);
     } catch (err) {
-      console.error('Fehler beim Abhaken:', err);
+      console.error('Fehler beim Bestätigen:', err);
+      // Bei Fehler: Item wieder zeigen
+      setHiddenIds((prev) => {
+        const next = new Set(prev);
+        next.delete(item._id);
+        return next;
+      });
+    } finally {
       reload();
+      reloadProducts();
     }
   };
 
-  // Ein einzelnes Item rendern (wird bei beiden Ansichten genutzt)
+  // 3. Menge anpassen im Toast
+  const changeQuantity = (delta) => {
+    setPendingToast((prev) => prev ? {
+      ...prev,
+      quantity: Math.max(1, prev.quantity + delta),
+    } : null);
+  };
+
+  /* ========== RENDER ========== */
+
   const renderItem = (item) => {
     const ratioColors = getRatioColors(item);
     const productName = item.product?.name || item.name;
     return (
-      <Item key={item._id} $bought={item.isBought}>
+      <Item key={item._id}>
         <ItemAmount>
           {item.quantity} {shortUnit(item.unit) || 'Stk.'}
         </ItemAmount>
-        <ItemName $bought={item.isBought}>
-          {productName}
-        </ItemName>
+        <ItemName>{productName}</ItemName>
         {item.product && item.product.minAmount != null && (
-          <Ratio
-            $bgColor={ratioColors.bg}
-            $color={ratioColors.color}
-          >
+          <Ratio $bgColor={ratioColors.bg} $color={ratioColors.color}>
             {item.product.currentAmount}/{item.product.minAmount} {shortUnit(item.product.unit)}
           </Ratio>
         )}
         <Checkbox
-          $checked={item.isBought}
-          onClick={() => toggleItem(item)}
-          aria-label={item.isBought ? 'Rückgängig' : 'Abhaken'}
-        >
-          {item.isBought && '✓'}
-        </Checkbox>
+          onClick={() => handleCheck(item)}
+          aria-label="Abhaken"
+        />
       </Item>
     );
   };
 
   return (
-    <Container>
-      <SearchBar>
-        <SearchInputWrapper>
-          <img src={searchIcon} alt="" />
-          <SearchInput
-            placeholder="Produkt suchen"
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-        </SearchInputWrapper>
-      </SearchBar>
-
-      <TabsRow>
-        <Tabs>
-          <Tab $active={activeTab === 'alle'} onClick={() => setActiveTab('alle')}>
-            Alle
-          </Tab>
-          <Tab $active={activeTab === 'offen'} onClick={() => setActiveTab('offen')}>
-            Offen
-          </Tab>
-          <Tab $active={activeTab === 'erledigt'} onClick={() => setActiveTab('erledigt')}>
-            Erledigt
-          </Tab>
-        </Tabs>
-        <SortWrapper>
-          <SortLabel>Sortierung:</SortLabel>
-          <SortSelect
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value)}
-          >
-            <option value="category">Kategorie</option>
-            <option value="name-asc">Name A–Z</option>
-          </SortSelect>
-        </SortWrapper>
-      </TabsRow>
-
-      {loading ? (
-        <EmptyState>Lade Einkaufsliste...</EmptyState>
-      ) : sortedItems.length === 0 ? (
-        <EmptyState>Keine Einträge vorhanden</EmptyState>
-      ) : groupedByCategory ? (
-        // Gruppiert nach Kategorie
-        Object.entries(groupedByCategory).map(([categoryName, categoryItems]) => (
-          <CategoryGroup key={categoryName}>
-            <CategoryTitle>{categoryName}</CategoryTitle>
-            <ItemList>
-              {categoryItems.map((item) => renderItem(item))}
-            </ItemList>
-          </CategoryGroup>
-        ))
-      ) : (
-        // Flache Liste (Name A–Z)
-        <ItemList>
-          {sortedItems.map((item) => renderItem(item))}
-        </ItemList>
+    <>
+      {/* ===== TOAST ===== */}
+      {pendingToast && (
+        <ToastContainer>
+          <Toast>
+            <ToastTopRow>
+              <ToastTitle>
+                ✓ {pendingToast.item.product?.name || pendingToast.item.name} eingekauft
+              </ToastTitle>
+              <QuantityPill>
+                <QuantityBtn
+                  onClick={() => changeQuantity(-1)}
+                  disabled={pendingToast.quantity <= 1}
+                >
+                  −
+                </QuantityBtn>
+                <QuantityValue>
+                  {pendingToast.quantity} {shortUnit(pendingToast.item.unit) || 'Stk.'}
+                </QuantityValue>
+                <QuantityBtn onClick={() => changeQuantity(1)}>+</QuantityBtn>
+              </QuantityPill>
+            </ToastTopRow>
+            <ToastActions>
+              <UndoBtn onClick={handleUndo}>Rückgängig</UndoBtn>
+              <ConfirmBtn
+                onClick={() => confirmPurchase(pendingToast.item, pendingToast.quantity)}
+              >
+                Übernehmen
+              </ConfirmBtn>
+            </ToastActions>
+          </Toast>
+        </ToastContainer>
       )}
-    </Container>
+
+      <Container>
+        <SearchBar>
+          <SearchInputWrapper>
+            <img src={searchIcon} alt="" />
+            <SearchInput
+              placeholder="Produkt suchen"
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </SearchInputWrapper>
+        </SearchBar>
+
+        <TabsRow>
+          <div />
+          <SortWrapper>
+            <SortLabel>Sortierung:</SortLabel>
+            <SortSelect
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+            >
+              <option value="category">Kategorie</option>
+              <option value="name-asc">Name A–Z</option>
+            </SortSelect>
+          </SortWrapper>
+        </TabsRow>
+
+        {loading ? (
+          <EmptyState>Lade Einkaufsliste...</EmptyState>
+        ) : sortedItems.length === 0 ? (
+          <EmptyState>Deine Einkaufsliste ist leer</EmptyState>
+        ) : groupedByCategory ? (
+          Object.entries(groupedByCategory).map(([categoryName, categoryItems]) => (
+            <CategoryGroup key={categoryName}>
+              <CategoryTitle>{categoryName}</CategoryTitle>
+              <ItemList>
+                {categoryItems.map((item) => renderItem(item))}
+              </ItemList>
+            </CategoryGroup>
+          ))
+        ) : (
+          <ItemList>
+            {sortedItems.map((item) => renderItem(item))}
+          </ItemList>
+        )}
+      </Container>
+    </>
   );
 }
 

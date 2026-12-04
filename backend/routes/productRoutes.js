@@ -99,38 +99,71 @@ router.put('/:id', async (req, res) => {
 
     req.io.to(`household_${updatedProduct.household}`).emit('product:updated', updatedProduct);
 
-    // Automatisch zur Einkaufsliste wenn Produkt unter/auf Minimum
-    if (updatedProduct.minAmount != null &&
-        updatedProduct.currentAmount < updatedProduct.minAmount) {
-      
-      // Nur wenn noch nicht auf offener Einkaufsliste
-      const existing = await ShoppingListItem.findOne({
-        product: updatedProduct._id,
-        isBought: false,
-      });
-      
-      if (!existing) {
-        const quantityNeeded = Math.max(
-          1, 
-          updatedProduct.minAmount - updatedProduct.currentAmount
-        );
-        
-        const newShoppingItem = await ShoppingListItem.create({
-          name: updatedProduct.name,
-          quantity: quantityNeeded,
-          unit: updatedProduct.unit,
-          product: updatedProduct._id,
-          category: updatedProduct.category,
-          household: updatedProduct.household,
-        });
-        
-        req.io.to(`household_${updatedProduct.household}`).emit('shopping:created', newShoppingItem);
-      }
+// Einkaufslisten-Sync: Vorrat vs. Minimum abgleichen
+if (updatedProduct.minAmount != null) {
+  const existing = await ShoppingListItem.findOne({
+    product: updatedProduct._id,
+    isBought: false,
+  });
+  
+  if (updatedProduct.currentAmount >= updatedProduct.minAmount) {
+    // Vorrat wieder ausreichend → Shopping-Item löschen (falls vorhanden)
+    if (existing) {
+      await ShoppingListItem.deleteOne({ _id: existing._id });
+      req.io.to(`household_${updatedProduct.household}`).emit('shoppingItem:deleted', { _id: existing._id });
     }
+  } else {
+    // Noch unter Minimum → anlegen oder aktualisieren
+    const quantityNeeded = updatedProduct.minAmount - updatedProduct.currentAmount;
+    
+    if (!existing) {
+      // Noch nicht auf Liste → neu anlegen
+      const newShoppingItem = await ShoppingListItem.create({
+        name: updatedProduct.name,
+        quantity: quantityNeeded,
+        unit: updatedProduct.unit,
+        product: updatedProduct._id,
+        category: updatedProduct.category,
+        household: updatedProduct.household,
+      });
+      req.io.to(`household_${updatedProduct.household}`).emit('shoppingItem:created', newShoppingItem);
+    } else if (existing.quantity !== quantityNeeded) {
+      // Menge synchronisieren (hoch oder runter)
+      existing.quantity = quantityNeeded;
+      await existing.save();
+      req.io.to(`household_${updatedProduct.household}`).emit('shoppingItem:updated', existing);
+    }
+  }
+}
 
     res.json(updatedProduct);
   } catch (error) {
     sendClientError(res, error);
+  }
+});
+
+// DELETE /api/products/:id → ein Produkt löschen
+router.delete('/:id', async (req, res) => {
+  try {
+    const product = await Product.findById(req.params.id);
+
+    if (!product) {
+      return res.status(404).json({ message: 'Produkt nicht gefunden' });
+    }
+
+    if (!req.userHouseholds.some((h) => h.equals(product.household))) {
+      return res.status(403).json({ message: 'Kein Zugriff auf dieses Produkt' });
+    }
+
+    const householdId = product.household;
+
+    await Product.findByIdAndDelete(req.params.id);
+
+    req.io.to(`household_${householdId}`).emit('product:deleted', { _id: req.params.id });
+
+    res.json({ message: 'Produkt gelöscht' });
+  } catch (error) {
+    sendServerError(res, error);
   }
 });
 
