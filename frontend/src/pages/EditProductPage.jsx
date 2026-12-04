@@ -10,7 +10,7 @@ import { ALL_UNITS } from '../utils/units';
 
 const PageContainer = styled.div`
   padding: ${theme.spacing.lg};
-  max-width: 600px;
+  max-width: 850px;
   margin: 0 auto;
 `;
 

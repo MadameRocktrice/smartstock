@@ -6,7 +6,6 @@ import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import ProductsPage from './pages/ProductsPage';
 import ShoppingListPage from './pages/ShoppingListPage';
-import HouseholdPage from './pages/HouseholdPage';
 import HouseholdDetailPage from './pages/HouseholdDetailPage';
 import ProfilePage from './pages/ProfilePage';
 import RegisterPage from './pages/RegisterPage';

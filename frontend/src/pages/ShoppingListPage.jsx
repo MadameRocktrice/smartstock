@@ -9,7 +9,7 @@ import { shortUnit } from '../utils/units';
 
 const Container = styled.div`
   padding: ${theme.spacing.lg};
-  max-width: 1200px;
+  max-width: 850px;
   margin: 0 auto;
 `;
 

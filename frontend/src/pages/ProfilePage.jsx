@@ -8,7 +8,7 @@ import { theme } from '../theme/theme';
 
 const Container = styled.div`
   padding: ${theme.spacing.lg};
-  max-width: 600px;
+  max-width: 850px;
   margin: 0 auto;
 `;
 
